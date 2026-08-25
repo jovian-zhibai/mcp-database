@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from mcp_database.adapters.base import DatabaseAdapter, QueryResult, TableInfo
+from mcp_database.adapters.base import DatabaseAdapter, QueryResult, TableInfo, is_read_only_query
+
+
+def _quote_mysql(name: str) -> str:
+    return f"`{name.replace('`', '``')}`"
 
 
 class MySQLAdapter(DatabaseAdapter):
@@ -18,6 +22,10 @@ class MySQLAdapter(DatabaseAdapter):
         password: str = "",
         database: str = "",
         read_only: bool = True,
+        ssl: bool = False,
+        ssl_ca: str = "",
+        ssl_cert: str = "",
+        ssl_key: str = "",
     ):
         self.host = host
         self.port = port
@@ -25,6 +33,10 @@ class MySQLAdapter(DatabaseAdapter):
         self.password = password
         self.default_database = database
         self.read_only = read_only
+        self.ssl = ssl
+        self.ssl_ca = ssl_ca
+        self.ssl_cert = ssl_cert
+        self.ssl_key = ssl_key
         self._conn: Any = None
 
     def connect(self) -> None:
@@ -34,6 +46,15 @@ class MySQLAdapter(DatabaseAdapter):
             raise ImportError(
                 "pymysql is required for MySQL. Install with: pip install 'mcp-database[mysql]'"
             )
+        ssl_params: dict = {}
+        if self.ssl:
+            ssl_params["ssl"] = {}
+            if self.ssl_ca:
+                ssl_params["ssl"]["ca"] = self.ssl_ca
+            if self.ssl_cert:
+                ssl_params["ssl"]["cert"] = self.ssl_cert
+            if self.ssl_key:
+                ssl_params["ssl"]["key"] = self.ssl_key
         self._conn = pymysql.connect(
             host=self.host,
             port=self.port,
@@ -42,6 +63,7 @@ class MySQLAdapter(DatabaseAdapter):
             database=self.default_database or None,
             charset="utf8mb4",
             cursorclass=pymysql.cursors.DictCursor,
+            **ssl_params,
         )
         if self.read_only:
             cur = self._conn.cursor()
@@ -71,23 +93,26 @@ class MySQLAdapter(DatabaseAdapter):
         cur.close()
         return [r["Database"] for r in rows]
 
+    def _table_ref(self, table: str, database: str | None = None) -> str:
+        qtable = _quote_mysql(table)
+        return f"{_quote_mysql(database)}.{qtable}" if database else qtable
+
     def list_tables(self, database: str | None = None) -> list[str]:
         conn = self._get_conn()
         cur = conn.cursor()
         if database:
-            cur.execute(f"SHOW TABLES FROM `{database}`")
+            cur.execute(f"SHOW TABLES FROM {_quote_mysql(database)}")
         else:
             cur.execute("SHOW TABLES")
         rows = cur.fetchall()
         cur.close()
-        # The column name varies: "Tables_in_{database}" or "Tables_in_{current_db}"
         return [list(r.values())[0] for r in rows]
 
     def get_table_info(self, table: str, database: str | None = None) -> TableInfo:
         conn = self._get_conn()
         cur = conn.cursor()
 
-        table_ref = f"`{database}`.`{table}`" if database else f"`{table}`"
+        table_ref = self._table_ref(table, database)
 
         # Get columns
         cur.execute(f"DESCRIBE {table_ref}")
@@ -140,7 +165,7 @@ class MySQLAdapter(DatabaseAdapter):
         """Get column definitions via DESCRIBE."""
         conn = self._get_conn()
         cur = conn.cursor()
-        table_ref = f"`{database}`.`{table}`" if database else f"`{table}`"
+        table_ref = self._table_ref(table, database)
         cur.execute(f"DESCRIBE {table_ref}")
         rows = cur.fetchall()
         cur.close()
@@ -160,7 +185,7 @@ class MySQLAdapter(DatabaseAdapter):
         """Get indexes via SHOW INDEX."""
         conn = self._get_conn()
         cur = conn.cursor()
-        table_ref = f"`{database}`.`{table}`" if database else f"`{table}`"
+        table_ref = self._table_ref(table, database)
         cur.execute(f"SHOW INDEX FROM {table_ref}")
         rows = cur.fetchall()
         cur.close()
@@ -221,7 +246,7 @@ class MySQLAdapter(DatabaseAdapter):
         largest_tables: list[dict] = []
 
         for table in tables:
-            cur.execute(f"SELECT COUNT(*) FROM `{table}`")
+            cur.execute(f"SELECT COUNT(*) FROM {_quote_mysql(table)}")
             row = cur.fetchone()
             rows = list(row.values())[0] if isinstance(row, dict) else row[0]
             total_rows += rows
@@ -245,6 +270,8 @@ class MySQLAdapter(DatabaseAdapter):
 
     def explain(self, query: str) -> str:
         conn = self._get_conn()
+        if not is_read_only_query(query):
+            return "Error: Only SELECT or WITH...SELECT queries can be explained."
         cur = conn.cursor()
         cur.execute(f"EXPLAIN FORMAT=JSON {query}")
         row = cur.fetchone()
@@ -264,7 +291,7 @@ class MySQLAdapter(DatabaseAdapter):
             "database_type": self.db_type,
             "url": masked_url,
             "read_only": self.read_only,
-            "ssl": False,
+            "ssl": self.ssl,
             "errors": [],
             "tables_accessible": False,
         }
@@ -274,6 +301,8 @@ class MySQLAdapter(DatabaseAdapter):
                 self.connect()
         except Exception as e:
             msg = str(e)
+            if self.password:
+                msg = msg.replace(self.password, "***")
             hints = []
             if "can't connect" in msg.lower() or "connection refused" in msg.lower():
                 hints.append(f"Connection refused — is MySQL running on {self.host}:{self.port}?")
@@ -285,13 +314,12 @@ class MySQLAdapter(DatabaseAdapter):
             return result
 
         try:
-            cur = self._conn.cursor()
-            start = time.monotonic()
-            cur.execute("SELECT 1")
-            result["latency_ms"] = round((time.monotonic() - start) * 1000, 2)
-            cur.execute("SELECT VERSION()")
-            result["server_version"] = cur.fetchone()["VERSION()"]
-            cur.close()
+            with self._conn.cursor() as cur:
+                start = time.monotonic()
+                cur.execute("SELECT 1")
+                result["latency_ms"] = round((time.monotonic() - start) * 1000, 2)
+                cur.execute("SELECT VERSION()")
+                result["server_version"] = cur.fetchone()["VERSION()"]
             result["status"] = "connected"
             result["tables_accessible"] = True
         except Exception as e:
@@ -301,10 +329,12 @@ class MySQLAdapter(DatabaseAdapter):
         return result
 
     def execute_query(self, sql: str, database: str | None = None, max_rows: int = 100, timeout: int = 30) -> QueryResult:
+        if not is_read_only_query(sql):
+            raise RuntimeError("Only read-only queries (SELECT, SHOW, DESCRIBE, EXPLAIN, WITH, PRAGMA) are allowed.")
         conn = self._get_conn()
         cur = conn.cursor()
         if database:
-            cur.execute(f"USE `{database}`")
+            cur.execute(f"USE {_quote_mysql(database)}")
         cur.execute(f"SET MAX_EXECUTION_TIME = {timeout * 1000}")
         cur.execute(sql)
         columns = [desc[0] for desc in cur.description] if cur.description else []
@@ -321,7 +351,7 @@ class MySQLAdapter(DatabaseAdapter):
         conn = self._get_conn()
         cur = conn.cursor()
         if database:
-            cur.execute(f"USE `{database}`")
+            cur.execute(f"USE {_quote_mysql(database)}")
         cur.execute(sql)
         affected = cur.rowcount
         conn.commit()

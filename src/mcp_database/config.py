@@ -2,8 +2,21 @@
 
 from __future__ import annotations
 
+__all__ = [
+    "DatabaseConfig",
+    "ServerConfig",
+    "load_config_from_env",
+    "load_config_from_dict",
+]
+
+import logging
 import os
 from dataclasses import dataclass, field
+
+logger = logging.getLogger(__name__)
+
+_VALID_DB_TYPES = frozenset({"sqlite", "postgresql", "mysql", "mongodb"})
+_MAX_PORT = 65535
 
 
 @dataclass
@@ -11,10 +24,10 @@ class DatabaseConfig:
     """Configuration for a single database connection."""
 
     name: str
-    type: str  # sqlite, postgresql, mysql
+    type: str  # sqlite, postgresql, mysql, mongodb
     # SQLite
     path: str = ""
-    # PostgreSQL / MySQL
+    # PostgreSQL / MySQL / MongoDB
     host: str = "localhost"
     port: int = 0
     user: str = ""
@@ -22,12 +35,23 @@ class DatabaseConfig:
     database: str = ""
     # Options
     read_only: bool = True
+    ssl: bool = False
+    ssl_ca: str = ""
+    ssl_cert: str = ""
+    ssl_key: str = ""
 
     def __post_init__(self) -> None:
+        if self.type not in _VALID_DB_TYPES:
+            raise ValueError(
+                f"Database '{self.name}': unsupported type '{self.type}'. "
+                f"Must be one of: {', '.join(sorted(_VALID_DB_TYPES))}"
+            )
         if self.type == "sqlite" and not self.path:
             raise ValueError(f"Database '{self.name}': 'path' is required for SQLite")
-        if self.type in ("postgresql", "mysql") and not self.host:
+        if self.type in ("postgresql", "mysql", "mongodb") and not self.host:
             raise ValueError(f"Database '{self.name}': 'host' is required for {self.type}")
+        if self.port and not (1 <= self.port <= _MAX_PORT):
+            raise ValueError(f"Database '{self.name}': port {self.port} is out of range (1-{_MAX_PORT})")
 
 
 @dataclass
@@ -54,19 +78,25 @@ def load_config_from_env() -> ServerConfig:
     db_type = os.environ.get("MCP_DATABASE_TYPE", "sqlite")
     read_only = os.environ.get("MCP_DATABASE_READ_ONLY", "true").lower() in ("true", "1", "yes")
 
-    def _int_env(key: str, default: int) -> int:
+    def _int_env(key: str, default: int, min_val: int = 0, max_val: int | None = None) -> int:
         val = os.environ.get(key, "")
         if not val:
             return default
         try:
-            return int(val)
+            result = int(val)
+            if result < min_val:
+                logger.warning("Value for %s is %d (below minimum %d), using default %d", key, result, min_val, default)
+                return default
+            if max_val is not None and result > max_val:
+                logger.warning("Value for %s is %d (above maximum %d), using default %d", key, result, max_val, default)
+                return default
+            return result
         except ValueError:
-            logger = __import__("logging").getLogger(__name__)
             logger.warning("Invalid value for %s: '%s', using default %d", key, val, default)
             return default
 
-    max_rows = _int_env("MCP_MAX_ROWS", 100)
-    query_timeout = _int_env("MCP_QUERY_TIMEOUT", 30)
+    max_rows = _int_env("MCP_MAX_ROWS", 100, min_val=1, max_val=10000)
+    query_timeout = _int_env("MCP_QUERY_TIMEOUT", 30, min_val=1, max_val=300)
     mask_sensitive = os.environ.get("MCP_MASK_SENSITIVE", "false").lower() in ("true", "1", "yes")
 
     if db_url:

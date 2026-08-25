@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+__all__ = ["generate_er_diagram"]
+
 from mcp_database.adapters.base import DatabaseAdapter
 
 

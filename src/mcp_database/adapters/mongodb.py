@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from urllib.parse import quote_plus
+
 from mcp_database.adapters.base import DatabaseAdapter, QueryResult, TableInfo
 
 
@@ -43,9 +45,12 @@ class MongoDBAdapter(DatabaseAdapter):
             raise ImportError(
                 "pymongo is required for MongoDB. Install with: pip install 'mcp-database[mongodb]'"
             )
-        uri = f"mongodb://{self.host}:{self.port}"
         if self.user:
-            uri = f"mongodb://{self.user}:{self.password}@{self.host}:{self.port}"
+            encoded_user = quote_plus(self.user)
+            encoded_pass = quote_plus(self.password)
+            uri = f"mongodb://{encoded_user}:{encoded_pass}@{self.host}:{self.port}"
+        else:
+            uri = f"mongodb://{self.host}:{self.port}"
         self._conn = pymongo.MongoClient(uri, serverSelectionTimeoutMS=5000)
         self._db = self._conn[self.default_database]
         # Verify connection
@@ -140,29 +145,34 @@ class MongoDBAdapter(DatabaseAdapter):
 
     def get_health(self) -> dict:
         import time
-        start = time.monotonic()
-        self.test_connection()
-        latency = (time.monotonic() - start) * 1000
 
-        tables = self.list_tables()
-        total_docs = 0
-        largest = []
-        for t in tables:
-            count = self._db[t].count_documents({})
-            total_docs += count
-            largest.append({"name": t, "rows": count})
-        largest.sort(key=lambda x: x["rows"], reverse=True)
-        for entry in largest[:5]:
-            entry["estimated_size"] = f"{entry['rows'] * 0.5:.1f} KB"
+        try:
+            start = time.monotonic()
+            if not self.test_connection():
+                return {"status": "unhealthy", "database_type": self.db_type, "error": "Connection test failed"}
+            latency = (time.monotonic() - start) * 1000
 
-        return {
-            "status": "healthy",
-            "database_type": self.db_type,
-            "tables_count": len(tables),
-            "total_rows": total_docs,
-            "largest_tables": largest[:5],
-            "connection_latency_ms": round(latency, 2),
-        }
+            tables = self.list_tables()
+            total_docs = 0
+            largest = []
+            for t in tables:
+                count = self._db[t].count_documents({})
+                total_docs += count
+                largest.append({"name": t, "rows": count})
+            largest.sort(key=lambda x: x["rows"], reverse=True)
+            for entry in largest[:5]:
+                entry["estimated_size"] = f"{entry['rows'] * 0.5:.1f} KB"
+
+            return {
+                "status": "healthy",
+                "database_type": self.db_type,
+                "tables_count": len(tables),
+                "total_rows": total_docs,
+                "largest_tables": largest[:5],
+                "connection_latency_ms": round(latency, 2),
+            }
+        except Exception as e:
+            return {"status": "unhealthy", "database_type": self.db_type, "error": str(e)}
 
     def explain(self, query: str) -> str:
         return "MongoDB explain: use db.collection.explain() in the mongo shell."

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from mcp_database.adapters.base import DatabaseAdapter, QueryResult, TableInfo
+from mcp_database.adapters.base import DatabaseAdapter, QueryResult, TableInfo, is_read_only_query, quote_identifier
 
 
 class PostgreSQLAdapter(DatabaseAdapter):
@@ -18,6 +18,10 @@ class PostgreSQLAdapter(DatabaseAdapter):
         password: str = "",
         database: str = "postgres",
         read_only: bool = True,
+        ssl: bool = False,
+        ssl_ca: str = "",
+        ssl_cert: str = "",
+        ssl_key: str = "",
     ):
         self.host = host
         self.port = port
@@ -25,6 +29,10 @@ class PostgreSQLAdapter(DatabaseAdapter):
         self.password = password
         self.default_database = database
         self.read_only = read_only
+        self.ssl = ssl
+        self.ssl_ca = ssl_ca
+        self.ssl_cert = ssl_cert
+        self.ssl_key = ssl_key
         self._conn: Any = None
 
     def connect(self) -> None:
@@ -34,12 +42,21 @@ class PostgreSQLAdapter(DatabaseAdapter):
             raise ImportError(
                 "psycopg2 is required for PostgreSQL. Install with: pip install 'mcp-database[postgres]'"
             )
+        sslmode = "require" if self.ssl else "disable"
+        ssl_params: dict = {"sslmode": sslmode}
+        if self.ssl_ca:
+            ssl_params["sslrootcert"] = self.ssl_ca
+        if self.ssl_cert:
+            ssl_params["sslcert"] = self.ssl_cert
+        if self.ssl_key:
+            ssl_params["sslkey"] = self.ssl_key
         self._conn = psycopg2.connect(
             host=self.host,
             port=self.port,
             user=self.user,
             password=self.password,
             dbname=self.default_database,
+            **ssl_params,
         )
         if self.read_only:
             self._conn.set_session(readonly=True)
@@ -53,74 +70,69 @@ class PostgreSQLAdapter(DatabaseAdapter):
         try:
             if not self._conn:
                 return False
-            cur = self._conn.cursor()
-            cur.execute("SELECT 1")
-            cur.close()
+            with self._conn.cursor() as cur:
+                cur.execute("SELECT 1")
             return True
         except Exception:
             return False
 
     def list_databases(self) -> list[str]:
-        cur = self._get_conn().cursor()
-        cur.execute("SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname")
-        rows = cur.fetchall()
-        cur.close()
-        return [r[0] for r in rows]
+        with self._get_conn().cursor() as cur:
+            cur.execute("SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname")
+            return [r[0] for r in cur.fetchall()]
 
     def list_tables(self, database: str | None = None) -> list[str]:
-        cur = self._get_conn().cursor()
-        cur.execute(
-            "SELECT table_name FROM information_schema.tables "
-            "WHERE table_schema = 'public' ORDER BY table_name"
-        )
-        rows = cur.fetchall()
-        cur.close()
-        return [r[0] for r in rows]
+        with self._get_conn().cursor() as cur:
+            cur.execute(
+                "SELECT table_name FROM information_schema.tables "
+                "WHERE table_schema = 'public' ORDER BY table_name"
+            )
+            return [r[0] for r in cur.fetchall()]
 
     def get_table_info(self, table: str, database: str | None = None) -> TableInfo:
         conn = self._get_conn()
-        cur = conn.cursor()
+        qtable = quote_identifier(table)
 
-        # Get columns
-        cur.execute(
-            "SELECT column_name, data_type, is_nullable, column_default "
-            "FROM information_schema.columns "
-            "WHERE table_schema = 'public' AND table_name = %s "
-            "ORDER BY ordinal_position",
-            (table,),
-        )
-        col_rows = cur.fetchall()
-        columns = [
-            {
-                "name": r[0],
-                "type": r[1],
-                "nullable": r[2] == "YES",
-                "default": r[3],
-                "primary_key": False,  # determined below
-            }
-            for r in col_rows
-        ]
+        with conn.cursor() as cur:
+            # Get columns
+            cur.execute(
+                "SELECT column_name, data_type, is_nullable, column_default "
+                "FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name = %s "
+                "ORDER BY ordinal_position",
+                (table,),
+            )
+            col_rows = cur.fetchall()
+            columns = [
+                {
+                    "name": r[0],
+                    "type": r[1],
+                    "nullable": r[2] == "YES",
+                    "default": r[3],
+                    "primary_key": False,
+                }
+                for r in col_rows
+            ]
 
-        # Get primary keys
-        cur.execute(
-            "SELECT a.attname FROM pg_index i "
-            "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) "
-            "WHERE i.indrelid = %s::regclass AND i.indisprimary",
-            (table,),
-        )
-        pk_cols = {r[0] for r in cur.fetchall()}
-        for col in columns:
-            if col["name"] in pk_cols:
-                col["primary_key"] = True
+            # Get primary keys
+            cur.execute(
+                "SELECT a.attname FROM pg_index i "
+                "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) "
+                "WHERE i.indrelid = %s::regclass AND i.indisprimary",
+                (table,),
+            )
+            pk_cols = {r[0] for r in cur.fetchall()}
+            for col in columns:
+                if col["name"] in pk_cols:
+                    col["primary_key"] = True
 
-        # Get row count (estimate for large tables)
-        cur.execute(f"SELECT COUNT(*) FROM \"{table}\"")
-        row_count = cur.fetchone()[0]
+            # Get row count
+            cur.execute(f"SELECT COUNT(*) FROM {qtable}")
+            row_count = cur.fetchone()[0]
 
         # Get create SQL (PostgreSQL doesn't have a single CREATE TABLE statement)
         create_sql = None
 
-        cur.close()
         return TableInfo(name=table, columns=columns, row_count=row_count, create_sql=create_sql)
 
     def get_schema(self, database: str | None = None) -> str:
@@ -144,24 +156,23 @@ class PostgreSQLAdapter(DatabaseAdapter):
     def get_columns(self, table: str, database: str | None = None) -> list[dict]:
         """Get column definitions from information_schema."""
         conn = self._get_conn()
-        cur = conn.cursor()
-        cur.execute(
-            "SELECT column_name, data_type, is_nullable, column_default "
-            "FROM information_schema.columns "
-            "WHERE table_schema = 'public' AND table_name = %s "
-            "ORDER BY ordinal_position",
-            (table,),
-        )
-        rows = cur.fetchall()
-        # Get primary keys
-        cur.execute(
-            "SELECT a.attname FROM pg_index i "
-            "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) "
-            "WHERE i.indrelid = %s::regclass AND i.indisprimary",
-            (table,),
-        )
-        pk_cols = {r[0] for r in cur.fetchall()}
-        cur.close()
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT column_name, data_type, is_nullable, column_default "
+                "FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name = %s "
+                "ORDER BY ordinal_position",
+                (table,),
+            )
+            rows = cur.fetchall()
+            # Get primary keys
+            cur.execute(
+                "SELECT a.attname FROM pg_index i "
+                "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) "
+                "WHERE i.indrelid = %s::regclass AND i.indisprimary",
+                (table,),
+            )
+            pk_cols = {r[0] for r in cur.fetchall()}
 
         return [
             {
@@ -177,19 +188,17 @@ class PostgreSQLAdapter(DatabaseAdapter):
     def get_indexes(self, table: str, database: str | None = None) -> list[dict]:
         """Get indexes from pg_indexes."""
         conn = self._get_conn()
-        cur = conn.cursor()
-        cur.execute(
-            "SELECT indexname, indexdef FROM pg_indexes "
-            "WHERE tablename = %s AND schemaname = 'public' "
-            "AND indexname NOT LIKE '%_pkey'",
-            (table,),
-        )
-        rows = cur.fetchall()
-        cur.close()
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT indexname, indexdef FROM pg_indexes "
+                "WHERE tablename = %s AND schemaname = 'public' "
+                "AND indexname NOT LIKE '%_pkey'",
+                (table,),
+            )
+            rows = cur.fetchall()
 
         result = []
         for r in rows:
-            # Parse columns from indexdef (e.g., "CREATE UNIQUE INDEX ... ON t (col1, col2)")
             import re
             cols_match = re.search(r"\(([^)]+)\)", r[1])
             cols = [c.strip() for c in cols_match.group(1).split(",")] if cols_match else []
@@ -203,20 +212,19 @@ class PostgreSQLAdapter(DatabaseAdapter):
     def get_constraints(self, table: str, database: str | None = None) -> list[dict]:
         """Get foreign key constraints from information_schema."""
         conn = self._get_conn()
-        cur = conn.cursor()
-        cur.execute(
-            "SELECT kcu.column_name, ccu.table_name AS foreign_table_name, "
-            "ccu.column_name AS foreign_column_name, tc.constraint_name "
-            "FROM information_schema.table_constraints AS tc "
-            "JOIN information_schema.key_column_usage AS kcu "
-            "  ON tc.constraint_name = kcu.constraint_name "
-            "JOIN information_schema.constraint_column_usage AS ccu "
-            "  ON ccu.constraint_name = tc.constraint_name "
-            "WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_name = %s",
-            (table,),
-        )
-        rows = cur.fetchall()
-        cur.close()
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT kcu.column_name, ccu.table_name AS foreign_table_name, "
+                "ccu.column_name AS foreign_column_name, tc.constraint_name "
+                "FROM information_schema.table_constraints AS tc "
+                "JOIN information_schema.key_column_usage AS kcu "
+                "  ON tc.constraint_name = kcu.constraint_name "
+                "JOIN information_schema.constraint_column_usage AS ccu "
+                "  ON ccu.constraint_name = tc.constraint_name "
+                "WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_name = %s",
+                (table,),
+            )
+            rows = cur.fetchall()
 
         return [
             {
@@ -244,10 +252,10 @@ class PostgreSQLAdapter(DatabaseAdapter):
         largest_tables: list[dict] = []
 
         for table in tables:
-            cur.execute(f"SELECT COUNT(*) FROM \"{table}\"")
+            qtable = quote_identifier(table)
+            cur.execute(f"SELECT COUNT(*) FROM {qtable}")
             rows = cur.fetchone()[0]
             total_rows += rows
-            # Get estimated size
             cur.execute(
                 "SELECT pg_total_relation_size(%s::regclass)", (table,)
             )
@@ -275,6 +283,8 @@ class PostgreSQLAdapter(DatabaseAdapter):
 
     def explain(self, query: str) -> str:
         conn = self._get_conn()
+        if not is_read_only_query(query):
+            return "Error: Only SELECT or WITH...SELECT queries can be explained."
         cur = conn.cursor()
         cur.execute(f"EXPLAIN (FORMAT JSON) {query}")
         rows = cur.fetchall()
@@ -299,7 +309,7 @@ class PostgreSQLAdapter(DatabaseAdapter):
             "database_type": self.db_type,
             "url": masked_url,
             "read_only": self.read_only,
-            "ssl": False,
+            "ssl": self.ssl,
             "errors": [],
             "tables_accessible": False,
         }
@@ -309,6 +319,9 @@ class PostgreSQLAdapter(DatabaseAdapter):
                 self.connect()
         except Exception as e:
             msg = str(e)
+            # Redact password from error message
+            if self.password:
+                msg = msg.replace(self.password, "***")
             hints = []
             if "could not connect" in msg.lower() or "connection refused" in msg.lower():
                 hints.append(f"Connection refused — is PostgreSQL running on {self.host}:{self.port}?")
@@ -322,13 +335,12 @@ class PostgreSQLAdapter(DatabaseAdapter):
             return result
 
         try:
-            cur = self._conn.cursor()
-            start = time.monotonic()
-            cur.execute("SELECT 1")
-            result["latency_ms"] = round((time.monotonic() - start) * 1000, 2)
-            cur.execute("SELECT version()")
-            result["server_version"] = cur.fetchone()[0]
-            cur.close()
+            with self._conn.cursor() as cur:
+                start = time.monotonic()
+                cur.execute("SELECT 1")
+                result["latency_ms"] = round((time.monotonic() - start) * 1000, 2)
+                cur.execute("SELECT version()")
+                result["server_version"] = cur.fetchone()[0]
             result["status"] = "connected"
             result["tables_accessible"] = True
         except Exception as e:
@@ -338,27 +350,27 @@ class PostgreSQLAdapter(DatabaseAdapter):
         return result
 
     def execute_query(self, sql: str, database: str | None = None, max_rows: int = 100, timeout: int = 30) -> QueryResult:
+        if not is_read_only_query(sql):
+            raise RuntimeError("Only read-only queries (SELECT, SHOW, DESCRIBE, EXPLAIN, WITH, PRAGMA) are allowed.")
         conn = self._get_conn()
-        cur = conn.cursor()
-        cur.execute(f"SET statement_timeout = '{timeout}s'")
-        cur.execute(sql)
-        columns = [desc[0] for desc in cur.description] if cur.description else []
-        all_rows = cur.fetchall()
-        row_count = len(all_rows)
-        truncated = row_count > max_rows
-        rows = [list(row) for row in all_rows[:max_rows]]
-        cur.close()
+        with conn.cursor() as cur:
+            cur.execute(f"SET statement_timeout = '{timeout}s'")
+            cur.execute(sql)
+            columns = [desc[0] for desc in cur.description] if cur.description else []
+            all_rows = cur.fetchall()
+            row_count = len(all_rows)
+            truncated = row_count > max_rows
+            rows = [list(row) for row in all_rows[:max_rows]]
         return QueryResult(columns=columns, rows=rows, row_count=row_count, truncated=truncated)
 
     def execute_write(self, sql: str, database: str | None = None) -> int:
         if self.read_only:
             raise NotImplementedError("PostgreSQL adapter is in read-only mode. Set read_only=False to enable writes.")
         conn = self._get_conn()
-        cur = conn.cursor()
-        cur.execute(sql)
-        affected = cur.rowcount
+        with conn.cursor() as cur:
+            cur.execute(sql)
+            affected = cur.rowcount
         conn.commit()
-        cur.close()
         return affected
 
     @property

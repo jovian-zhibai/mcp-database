@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 from mcp.server.fastmcp import Context, FastMCP
 
-from mcp_database.adapters.base import DatabaseAdapter
+from mcp_database.adapters.base import DatabaseAdapter, is_read_only_query, quote_identifier
 from mcp_database.connection_manager import ConnectionManager
 from mcp_database.er_diagram import generate_er_diagram as _generate_er_diagram
 from mcp_database.masking import mask_sensitive_columns
@@ -183,6 +183,9 @@ def query(
     cm = _get_manager(ctx)
     max_rows = min(max_rows, cm.global_max_rows)
 
+    if not is_read_only_query(sql):
+        return "Error: Only read-only queries (SELECT, SHOW, DESCRIBE, EXPLAIN, WITH, PRAGMA) are allowed in the query tool. Use the execute tool for write operations."
+
     try:
         result = adapter.execute_query(sql, database=database, max_rows=max_rows, timeout=cm.query_timeout)
     except RuntimeError as e:
@@ -240,8 +243,9 @@ def sample_rows(
     adapter = _get_adapter(ctx, connection_name)
     cm = _get_manager(ctx)
     limit = min(limit, 20)
+    qtable = quote_identifier(table)
     try:
-        result = adapter.execute_query(f"SELECT * FROM \"{table}\" LIMIT {limit}", max_rows=limit, timeout=cm.query_timeout)
+        result = adapter.execute_query(f"SELECT * FROM {qtable} LIMIT {limit}", max_rows=limit, timeout=cm.query_timeout)
     except RuntimeError as e:
         return f"Error: {e}"
 
@@ -351,9 +355,7 @@ def explain_query(
         query: SQL SELECT or WITH...SELECT statement to explain.
         connection_name: Name of the database connection (default: "default").
     """
-    # Security: only allow SELECT-like queries
-    normalized = query.strip().upper()
-    if not (normalized.startswith("SELECT") or normalized.startswith("WITH")):
+    if not is_read_only_query(query):
         return "Error: Only SELECT or WITH...SELECT queries can be explained."
 
     adapter = _get_adapter(ctx, connection_name)

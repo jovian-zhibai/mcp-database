@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 import threading
 
-from mcp_database.adapters.base import DatabaseAdapter, QueryResult, TableInfo
+from mcp_database.adapters.base import DatabaseAdapter, QueryResult, TableInfo, is_read_only_query, quote_identifier
 
 
 class SQLiteAdapter(DatabaseAdapter):
@@ -49,8 +49,9 @@ class SQLiteAdapter(DatabaseAdapter):
 
     def get_table_info(self, table: str, database: str | None = None) -> TableInfo:
         conn = self._get_conn()
+        qtable = quote_identifier(table)
         # Get column info
-        columns_raw = conn.execute(f"PRAGMA table_info('{table}')").fetchall()
+        columns_raw = conn.execute(f"PRAGMA table_info({qtable})").fetchall()
         columns = [
             {
                 "name": r["name"],
@@ -63,7 +64,7 @@ class SQLiteAdapter(DatabaseAdapter):
         ]
 
         # Get row count
-        row_count = conn.execute(f"SELECT COUNT(*) as cnt FROM '{table}'").fetchone()["cnt"]
+        row_count = conn.execute(f"SELECT COUNT(*) as cnt FROM {qtable}").fetchone()["cnt"]
 
         # Get create SQL
         create_row = conn.execute(
@@ -93,7 +94,7 @@ class SQLiteAdapter(DatabaseAdapter):
 
     def get_columns(self, table: str, database: str | None = None) -> list[dict]:
         conn = self._get_conn()
-        rows = conn.execute(f"PRAGMA table_info('{table}')").fetchall()
+        rows = conn.execute(f"PRAGMA table_info({quote_identifier(table)})").fetchall()
         return [
             {
                 "name": r["name"],
@@ -107,10 +108,12 @@ class SQLiteAdapter(DatabaseAdapter):
 
     def get_indexes(self, table: str, database: str | None = None) -> list[dict]:
         conn = self._get_conn()
-        indexes = conn.execute(f"PRAGMA index_list('{table}')").fetchall()
+        qtable = quote_identifier(table)
+        indexes = conn.execute(f"PRAGMA index_list({qtable})").fetchall()
         result = []
         for idx in indexes:
-            cols = conn.execute(f"PRAGMA index_info('{idx['name']}')").fetchall()
+            qidx = quote_identifier(idx["name"])
+            cols = conn.execute(f"PRAGMA index_info({qidx})").fetchall()
             result.append({
                 "name": idx["name"],
                 "columns": [c["name"] for c in cols] if cols else [],
@@ -120,7 +123,7 @@ class SQLiteAdapter(DatabaseAdapter):
 
     def get_constraints(self, table: str, database: str | None = None) -> list[dict]:
         conn = self._get_conn()
-        fks = conn.execute(f"PRAGMA foreign_key_list('{table}')").fetchall()
+        fks = conn.execute(f"PRAGMA foreign_key_list({quote_identifier(table)})").fetchall()
         return [
             {
                 "name": f"fk_{fk['from']}_to_{fk['table']}_{fk['to']}",
@@ -146,7 +149,8 @@ class SQLiteAdapter(DatabaseAdapter):
         largest_tables: list[dict] = []
 
         for table in tables:
-            rows = conn.execute(f"SELECT COUNT(*) FROM \"{table}\"").fetchone()[0]
+            qtable = quote_identifier(table)
+            rows = conn.execute(f"SELECT COUNT(*) FROM {qtable}").fetchone()[0]
             total_rows += rows
             largest_tables.append({"name": table, "rows": rows})
 
@@ -178,6 +182,8 @@ class SQLiteAdapter(DatabaseAdapter):
 
     def explain(self, query: str) -> str:
         conn = self._get_conn()
+        if not is_read_only_query(query):
+            return "Error: Only SELECT or WITH...SELECT queries can be explained."
         rows = conn.execute(f"EXPLAIN QUERY PLAN {query}").fetchall()
         lines = []
         for r in rows:

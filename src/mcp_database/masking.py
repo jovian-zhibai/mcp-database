@@ -6,6 +6,12 @@ and masks their values before display.
 
 from __future__ import annotations
 
+__all__ = [
+    "is_sensitive_column",
+    "mask_value",
+    "mask_sensitive_columns",
+]
+
 
 # Columns matching these keywords will be masked
 _SENSITIVE_KEYWORDS = {

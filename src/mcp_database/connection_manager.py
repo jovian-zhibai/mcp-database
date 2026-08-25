@@ -165,6 +165,10 @@ class ConnectionManager:
                 password=config.password,
                 database=config.database,
                 read_only=config.read_only,
+                ssl=config.ssl,
+                ssl_ca=config.ssl_ca,
+                ssl_cert=config.ssl_cert,
+                ssl_key=config.ssl_key,
             )
         if config.type == "mysql":
             from mcp_database.adapters.mysql import MySQLAdapter
@@ -172,6 +176,21 @@ class ConnectionManager:
             return MySQLAdapter(
                 host=config.host,
                 port=config.port or 3306,
+                user=config.user,
+                password=config.password,
+                database=config.database,
+                read_only=config.read_only,
+                ssl=config.ssl,
+                ssl_ca=config.ssl_ca,
+                ssl_cert=config.ssl_cert,
+                ssl_key=config.ssl_key,
+            )
+        if config.type == "mongodb":
+            from mcp_database.adapters.mongodb import MongoDBAdapter
+
+            return MongoDBAdapter(
+                host=config.host,
+                port=config.port or 27017,
                 user=config.user,
                 password=config.password,
                 database=config.database,

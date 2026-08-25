@@ -1,8 +1,36 @@
 """Base adapter interface for database connections."""
 
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any
+
+
+def quote_identifier(identifier: str) -> str:
+    """Safely quote a SQL identifier (table name, column name) to prevent SQL injection.
+
+    Uses double-quote escaping per SQL standard (ISO/IEC 9075).
+    Embedded double quotes are escaped by doubling them.
+    """
+    escaped = identifier.replace('"', '""')
+    return f'"{escaped}"'
+
+
+_SELECT_INTO_RE = re.compile(r"\bINTO\s+(OUTFILE|DUMPFILE|FILE)\b", re.IGNORECASE)
+
+
+def is_read_only_query(sql: str) -> bool:
+    """Check if a query is read-only (SELECT, SHOW, DESCRIBE, EXPLAIN, PRAGMA, WITH).
+
+    Also checks for dangerous write-like SELECT statements (SELECT INTO OUTFILE/DUMPFILE).
+    """
+    normalized = sql.strip().upper()
+    if not normalized:
+        return True
+    if _SELECT_INTO_RE.search(sql):
+        return False
+    read_only_prefixes = ("SELECT", "SHOW", "DESCRIBE", "DESC", "EXPLAIN", "WITH", "PRAGMA")
+    return any(normalized.startswith(prefix) for prefix in read_only_prefixes)
 
 
 @dataclass
@@ -164,8 +192,5 @@ class DatabaseAdapter(ABC):
         """Return the database type name (e.g., 'sqlite', 'postgresql', 'mysql')."""
 
     def _is_read_only_query(self, sql: str) -> bool:
-        """Check if a query is read-only (SELECT, SHOW, DESCRIBE, EXPLAIN)."""
-        normalized = sql.strip().upper()
-        # Allow SELECT, SHOW, DESCRIBE, EXPLAIN, WITH (CTE leading to SELECT)
-        read_only_prefixes = ("SELECT", "SHOW", "DESCRIBE", "DESC", "EXPLAIN", "WITH", "PRAGMA")
-        return any(normalized.startswith(prefix) for prefix in read_only_prefixes)
+        """Check if a query is read-only (SELECT, SHOW, DESCRIBE, EXPLAIN, PRAGMA, WITH)."""
+        return is_read_only_query(sql)

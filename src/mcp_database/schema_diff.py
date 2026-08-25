@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+__all__ = ["diff_schemas"]
+
 
 from mcp_database.adapters.base import DatabaseAdapter
 
