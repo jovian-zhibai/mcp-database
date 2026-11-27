@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from mcp_database.config import _parse_url_to_config
 from mcp_database.connection_manager import ConnectionManager, _mask_url
 
 
@@ -30,6 +31,36 @@ class TestURLMasking:
     def test_mask_url_no_userinfo(self):
         masked = _mask_url("postgres://localhost/mydb")
         assert masked == "postgres://localhost/mydb"
+
+
+class TestUrlTypeGuessing:
+    @pytest.mark.parametrize(
+        ("url", "expected_type"),
+        [
+            ("sqlite:///:memory:", "sqlite"),
+            ("postgres://user:pass@host:5432/db", "postgresql"),
+            ("postgresql://user:pass@host:5432/db", "postgresql"),
+            ("mysql://user:pass@host:3306/db", "mysql"),
+            ("mongodb://user:pass@host:27017/db", "mongodb"),
+        ],
+    )
+    def test_guess_type_from_url(self, url, expected_type):
+        assert ConnectionManager._guess_type_from_url(url) == expected_type
+
+    def test_mongodb_url_is_parsed_into_config(self):
+        config = _parse_url_to_config(
+            "mongodb://app-user:secret@mongo.example.com:27017/notes",
+            "mongodb",
+            read_only=True,
+        )
+
+        assert config.type == "mongodb"
+        assert config.host == "mongo.example.com"
+        assert config.port == 27017
+        assert config.user == "app-user"
+        assert config.password == "secret"
+        assert config.database == "notes"
+        assert config.read_only is True
 
 
 # ---------------------------------------------------------------------------
@@ -132,6 +163,26 @@ class TestMultiConnection:
 
         with pytest.raises(ValueError, match="not found"):
             cm.get("missing")
+
+    def test_mongodb_url_config_type_is_recorded(self, monkeypatch, tmp_path):
+        """A mongodb:// URL must be classified as MongoDB, not SQLite."""
+        config_data = {
+            "connections": {
+                "mongo": {"url": "mongodb://app-user:secret@mongo.invalid:27017/notes"},
+            }
+        }
+        config_path = tmp_path / "config.json"
+        config_path.write_text(json.dumps(config_data))
+
+        monkeypatch.setenv("MCP_DATABASE_CONFIG", str(config_path))
+
+        cm = ConnectionManager()
+        cm.load_from_env()
+
+        assert cm._connection_configs["mongo"].type == "mongodb"
+        # No local MongoDB server in tests; the failed connection must be recorded
+        # instead of being rejected during URL parsing.
+        assert cm.get_connection_error("mongo") is not None
 
 
 class TestListAll:
