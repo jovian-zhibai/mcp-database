@@ -214,6 +214,22 @@ Ask Claude things like:
 - **TLS for hosted databases** — PostgreSQL connections support TLS via `ssl`, `ssl_ca`, `ssl_cert`, and `ssl_key` in the connection config; enable it for managed providers that reject plaintext connections.
 - **Stored data is untrusted input** — masking protects displayed columns only; table rows may still contain prompt-injection style payloads, so review content before acting on it in an automated flow.
 
+## Troubleshooting
+
+| Symptom | Check first |
+|---------|-------------|
+| `Connection refused` / host unreachable | Verify the database server is running; confirm hostname, port, username, password, and that the database exists. Test the connection with a database client before starting the MCP server. |
+| `No module named 'psycopg2'`, `pymysql`, or `pymongo` | Install the matching extra: `pip install 'mcp-database[postgres]'`, `[mysql]`, or `[mongodb]`. |
+| Cannot connect after editing the URL | Match the scheme to the database type (`postgres://`, `mysql://`, `mongodb://`); for SQLite use an absolute file path so it resolves regardless of the working directory. |
+| TLS / SSL error on a hosted database | Managed providers may reject plaintext connections; configure `ssl`, `ssl_ca`, `ssl_cert`, `ssl_key` in the connection config. |
+| Write statements are rejected | Read-only mode is the default. Writes require `allow_writes=True` and `MCP_DATABASE_READ_ONLY=false`; keep the database account to the minimum privileges the task needs. |
+| Very large result sets or slow queries | Raise `MCP_MAX_ROWS` only when needed; tune `MCP_QUERY_TIMEOUT` for long-running queries and review the plan with `explain_query`. |
+
+### Test skip conditions
+
+- PostgreSQL/MySQL/MongoDB adapter unit tests skip when their driver is not installed; CI installs the drivers listed under the `dev` extra.
+- PostgreSQL and MySQL integration tests skip unless `PG_TEST_DSN` / `MYSQL_TEST_DSN` point at a real database; CI does not connect to a live database.
+
 ## Integration with Mergewall
 
 Use mcp-database as the storage backend for
