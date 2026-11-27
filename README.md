@@ -210,6 +210,9 @@ Ask Claude things like:
 - **Row limits** — configurable max rows to prevent accidental large result sets
 - **Query timeout** — configurable timeout (default 30s) to prevent slow queries from blocking
 - **Data masking** — optionally mask sensitive columns (emails, phones, tokens) with `MCP_MASK_SENSITIVE=true`
+- **Database role boundary** — the MCP read-only flag is advisory; enforce the real boundary with a least-privilege database account that holds SELECT privileges only. The PostgreSQL adapter opens its session in read-only mode on top of this guard.
+- **TLS for hosted databases** — PostgreSQL connections support TLS via `ssl`, `ssl_ca`, `ssl_cert`, and `ssl_key` in the connection config; enable it for managed providers that reject plaintext connections.
+- **Stored data is untrusted input** — masking protects displayed columns only; table rows may still contain prompt-injection style payloads, so review content before acting on it in an automated flow.
 
 ## Integration with Mergewall
 
