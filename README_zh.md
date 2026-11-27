@@ -214,6 +214,22 @@ MCP_DATABASE_TYPE=mysql
 - **托管数据库启用 TLS** —— PostgreSQL 连接支持通过配置中的 `ssl`、`ssl_ca`、`ssl_cert`、`ssl_key` 启用 TLS；对接拒绝明文连接的托管服务商时应开启。
 - **库内数据属于不可信输入** —— 脱敏只保护展示出来的列；表内行数据仍可能携带提示注入风格的载荷，自动化流程中应先审阅内容再据此执行操作。
 
+## 排障指南
+
+| 现象 | 优先检查项 |
+|---------|-------------|
+| `Connection refused` / 主机不可达 | 确认数据库服务正在运行；核对主机名、端口、用户名、密码以及数据库是否存在。先用数据库客户端连通，再启动 MCP 服务器。 |
+| `No module named 'psycopg2'`、`pymysql` 或 `pymongo` | 安装对应 extra：`pip install 'mcp-database[postgres]'`、`[mysql]` 或 `[mongodb]`。 |
+| 修改 URL 后仍无法连接 | 协议前缀需与数据库类型匹配（`postgres://`、`mysql://`、`mongodb://`）；SQLite 使用绝对文件路径，避免受工作目录影响。 |
+| 托管库报 TLS / SSL 错误 | 托管服务商可能拒绝明文连接；在连接配置中设置 `ssl`、`ssl_ca`、`ssl_cert`、`ssl_key`。 |
+| 写入语句被拒绝 | 默认只读；写入需 `allow_writes=True` 且 `MCP_DATABASE_READ_ONLY=false`，数据库账号仍应保持最小权限。 |
+| 结果集过大或查询缓慢 | 仅在必要时调高 `MCP_MAX_ROWS`；通过 `MCP_QUERY_TIMEOUT` 调整超时，并可用 `explain_query` 查看执行计划。 |
+
+### 测试跳过条件
+
+- PostgreSQL / MySQL / MongoDB adapter 单元测试在缺少对应驱动时跳过；CI 会安装 `dev` extra 中列出的驱动。
+- PostgreSQL 与 MySQL 集成测试仅在 `PG_TEST_DSN` / `MYSQL_TEST_DSN` 指向真实数据库时运行；CI 不连接真实数据库。
+
 ## 与 Mergewall 集成
 
 将 mcp-database 作为 [Mergewall](https://github.com/jovian-zhibai/Mergewall) 审计数据的存储后端：
