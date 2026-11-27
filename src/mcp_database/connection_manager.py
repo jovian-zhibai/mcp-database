@@ -207,6 +207,7 @@ class ConnectionManager:
             "postgres": "postgresql",
             "postgresql": "postgresql",
             "mysql": "mysql",
+            "mongodb": "mongodb",
         }
         return type_map.get(scheme, "sqlite")
 

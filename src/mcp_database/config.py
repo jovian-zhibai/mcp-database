@@ -167,4 +167,20 @@ def _parse_url_to_config(url: str, db_type: str, read_only: bool) -> DatabaseCon
             read_only=read_only,
         )
 
+    if db_type == "mongodb":
+        # mongodb://user:password@host:port/database
+        from urllib.parse import urlparse
+
+        parsed = urlparse(url)
+        return DatabaseConfig(
+            name="main",
+            type="mongodb",
+            host=parsed.hostname or "localhost",
+            port=parsed.port or 27017,
+            user=parsed.username or "",
+            password=parsed.password or "",
+            database=parsed.path.lstrip("/") or "",
+            read_only=read_only,
+        )
+
     raise ValueError(f"Unsupported database type: {db_type}")
