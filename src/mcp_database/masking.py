@@ -8,20 +8,36 @@ from __future__ import annotations
 
 __all__ = [
     "is_sensitive_column",
-    "mask_value",
     "mask_sensitive_columns",
+    "mask_value",
 ]
 
 
 # Columns matching these keywords will be masked
 _SENSITIVE_KEYWORDS = {
-    "email", "mail",
-    "phone", "mobile", "tel", "telephone",
-    "password", "passwd", "pwd", "secret",
-    "ssn", "social_security",
-    "card_number", "credit_card", "debit_card",
-    "token", "api_key", "apikey", "access_token", "refresh_token",
-    "id_card", "id_number", "passport",
+    "email",
+    "mail",
+    "phone",
+    "mobile",
+    "tel",
+    "telephone",
+    "password",
+    "passwd",
+    "pwd",
+    "secret",
+    "ssn",
+    "social_security",
+    "card_number",
+    "credit_card",
+    "debit_card",
+    "token",
+    "api_key",
+    "apikey",
+    "access_token",
+    "refresh_token",
+    "id_card",
+    "id_number",
+    "passport",
 }
 
 
@@ -38,7 +54,7 @@ def is_sensitive_column(col_name: str) -> bool:
     return False
 
 
-def mask_value(value, col_name: str) -> str:
+def mask_value(value, col_name: str) -> str | None:
     """Mask a single value.
 
     Email: j***@gmail.com
@@ -55,18 +71,16 @@ def mask_value(value, col_name: str) -> str:
     lower_col = col_name.lower()
 
     # Email pattern
-    if "email" in lower_col or "mail" in lower_col:
-        if "@" in s:
-            parts = s.split("@")
-            local = parts[0]
-            if len(local) <= 2:
-                return f"{'*' * len(local)}@{parts[1]}"
-            return f"{local[0]}***@{parts[1]}"
+    if ("email" in lower_col or "mail" in lower_col) and "@" in s:
+        parts = s.split("@")
+        local = parts[0]
+        if len(local) <= 2:
+            return f"{'*' * len(local)}@{parts[1]}"
+        return f"{local[0]}***@{parts[1]}"
 
     # Phone pattern
-    if "phone" in lower_col or "mobile" in lower_col or "tel" in lower_col:
-        if len(s) >= 7:
-            return s[:3] + "****" + s[-4:]
+    if ("phone" in lower_col or "mobile" in lower_col or "tel" in lower_col) and len(s) >= 7:
+        return s[:3] + "****" + s[-4:]
 
     # Default: keep first 2 and last 2
     if len(s) <= 4:
@@ -85,9 +99,7 @@ def mask_sensitive_columns(columns: list[str], rows: list[list]) -> list[list]:
         New list of rows with sensitive values masked.
     """
     # Find which column indices need masking
-    sensitive_indices = {
-        i for i, col in enumerate(columns) if is_sensitive_column(col)
-    }
+    sensitive_indices = {i for i, col in enumerate(columns) if is_sensitive_column(col)}
     if not sensitive_indices:
         return rows
 

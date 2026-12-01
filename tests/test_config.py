@@ -5,9 +5,9 @@ import pytest
 
 from mcp_database.config import (
     DatabaseConfig,
+    _parse_url_to_config,
     load_config_from_dict,
     load_config_from_env,
-    _parse_url_to_config,
 )
 
 

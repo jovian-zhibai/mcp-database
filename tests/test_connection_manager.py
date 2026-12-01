@@ -7,7 +7,6 @@ import pytest
 from mcp_database.config import _parse_url_to_config
 from mcp_database.connection_manager import ConnectionManager, _mask_url
 
-
 # ---------------------------------------------------------------------------
 # URL masking
 # ---------------------------------------------------------------------------

@@ -16,7 +16,7 @@ from urllib.parse import urlparse, urlunparse
 
 from mcp_database.adapters.base import DatabaseAdapter
 from mcp_database.adapters.sqlite import SQLiteAdapter
-from mcp_database.config import DatabaseConfig, load_config_from_env, _parse_url_to_config
+from mcp_database.config import DatabaseConfig, _parse_url_to_config, load_config_from_env
 
 logger = logging.getLogger(__name__)
 
@@ -73,9 +73,7 @@ class ConnectionManager:
 
         for db_cfg in server_cfg.databases:
             name = db_cfg.name
-            if name == "demo" and not os.environ.get("MCP_DATABASE_URL"):
-                name = "default"
-            elif name == "main":
+            if name == "demo" and not os.environ.get("MCP_DATABASE_URL") or name == "main":
                 name = "default"
             self._add_connection(name, db_cfg)
 
@@ -147,7 +145,7 @@ class ConnectionManager:
             adapter.connect()
             self.connections[name] = adapter
             logger.info("Connected to %s (%s)", name, adapter.db_type)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - connection failures are recorded per connection
             self._connection_errors[name] = str(e)
             logger.warning("Failed to connect to %s: %s", name, e)
 
@@ -224,15 +222,11 @@ class ConnectionManager:
             return self.connections[name]
 
         if name in self._connection_errors:
-            raise ValueError(
-                f"Connection '{name}' failed: {self._connection_errors[name]}"
-            )
+            raise ValueError(f"Connection '{name}' failed: {self._connection_errors[name]}")
 
         available = list(self.connections.keys())
         if available:
-            raise ValueError(
-                f"Connection '{name}' not found. Available: {', '.join(sorted(available))}"
-            )
+            raise ValueError(f"Connection '{name}' not found. Available: {', '.join(sorted(available))}")
         raise ValueError(f"No connections configured. Connection '{name}' not found.")
 
     def get_connection_error(self, name: str) -> str | None:

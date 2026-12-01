@@ -43,9 +43,7 @@ class MySQLAdapter(DatabaseAdapter):
         try:
             import pymysql
         except ImportError:
-            raise ImportError(
-                "pymysql is required for MySQL. Install with: pip install 'mcp-database[mysql]'"
-            )
+            raise ImportError("pymysql is required for MySQL. Install with: pip install 'mcp-database[mysql]'")
         ssl_params: dict = {}
         if self.ssl:
             ssl_params["ssl"] = {}
@@ -83,7 +81,7 @@ class MySQLAdapter(DatabaseAdapter):
             cur.execute("SELECT 1")
             cur.close()
             return True
-        except Exception:
+        except Exception:  # noqa: BLE001 - health check must not leak driver errors
             return False
 
     def list_databases(self) -> list[str]:
@@ -106,7 +104,7 @@ class MySQLAdapter(DatabaseAdapter):
             cur.execute("SHOW TABLES")
         rows = cur.fetchall()
         cur.close()
-        return [list(r.values())[0] for r in rows]
+        return [next(iter(r.values())) for r in rows]
 
     def get_table_info(self, table: str, database: str | None = None) -> TableInfo:
         conn = self._get_conn()
@@ -248,7 +246,7 @@ class MySQLAdapter(DatabaseAdapter):
         for table in tables:
             cur.execute(f"SELECT COUNT(*) FROM {_quote_mysql(table)}")
             row = cur.fetchone()
-            rows = list(row.values())[0] if isinstance(row, dict) else row[0]
+            rows = next(iter(row.values())) if isinstance(row, dict) else row[0]
             total_rows += rows
             largest_tables.append({"name": table, "rows": rows})
 
@@ -278,7 +276,8 @@ class MySQLAdapter(DatabaseAdapter):
         cur.close()
         if row:
             import json
-            return json.dumps(list(row.values())[0], indent=2, ensure_ascii=False)
+
+            return json.dumps(next(iter(row.values())), indent=2, ensure_ascii=False)
         return "No plan available."
 
     def diagnose_connection(self) -> dict:
@@ -299,7 +298,7 @@ class MySQLAdapter(DatabaseAdapter):
         try:
             if not self._conn:
                 self.connect()
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - connection errors are reported to the caller
             msg = str(e)
             if self.password:
                 msg = msg.replace(self.password, "***")
@@ -322,13 +321,15 @@ class MySQLAdapter(DatabaseAdapter):
                 result["server_version"] = cur.fetchone()["VERSION()"]
             result["status"] = "connected"
             result["tables_accessible"] = True
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - diagnostics report any driver failure
             result["status"] = "failed"
             result["errors"].append(str(e))
 
         return result
 
-    def execute_query(self, sql: str, database: str | None = None, max_rows: int = 100, timeout: int = 30) -> QueryResult:
+    def execute_query(
+        self, sql: str, database: str | None = None, max_rows: int = 100, timeout: int = 30
+    ) -> QueryResult:
         if not is_read_only_query(sql):
             raise RuntimeError("Only read-only queries (SELECT, SHOW, DESCRIBE, EXPLAIN, WITH, PRAGMA) are allowed.")
         conn = self._get_conn()

@@ -2,7 +2,6 @@
 
 import sqlite3
 
-
 from mcp_database.adapters.sqlite import SQLiteAdapter
 
 

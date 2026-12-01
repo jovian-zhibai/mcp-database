@@ -6,7 +6,6 @@ import pytest
 
 from mcp_database.adapters.sqlite import SQLiteAdapter
 
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -196,7 +195,7 @@ class TestSQLiteQueryEdgeCases:
     def test_no_description_query(self, adapter):
         """INSERT should not return columns."""
         # We need a write adapter for this
-        pass  # tested in execute section
+        # tested in execute section
 
     def test_to_table_truncated(self, sample_db):
         conn = sqlite3.connect(sample_db)

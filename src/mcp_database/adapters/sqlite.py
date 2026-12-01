@@ -34,7 +34,7 @@ class SQLiteAdapter(DatabaseAdapter):
                 return False
             self._conn.execute("SELECT 1")
             return True
-        except Exception:
+        except Exception:  # noqa: BLE001 - health check must not leak driver errors
             return False
 
     def list_databases(self) -> list[str]:
@@ -67,9 +67,7 @@ class SQLiteAdapter(DatabaseAdapter):
         row_count = conn.execute(f"SELECT COUNT(*) as cnt FROM {qtable}").fetchone()["cnt"]
 
         # Get create SQL
-        create_row = conn.execute(
-            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)
-        ).fetchone()
+        create_row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
         create_sql = create_row["sql"] if create_row else None
 
         return TableInfo(name=table, columns=columns, row_count=row_count, create_sql=create_sql)
@@ -114,11 +112,13 @@ class SQLiteAdapter(DatabaseAdapter):
         for idx in indexes:
             qidx = quote_identifier(idx["name"])
             cols = conn.execute(f"PRAGMA index_info({qidx})").fetchall()
-            result.append({
-                "name": idx["name"],
-                "columns": [c["name"] for c in cols] if cols else [],
-                "unique": bool(idx["unique"]),
-            })
+            result.append(
+                {
+                    "name": idx["name"],
+                    "columns": [c["name"] for c in cols] if cols else [],
+                    "unique": bool(idx["unique"]),
+                }
+            )
         return result
 
     def get_constraints(self, table: str, database: str | None = None) -> list[dict]:
@@ -208,7 +208,7 @@ class SQLiteAdapter(DatabaseAdapter):
             result["url"] = f"sqlite:///{self.database_path} (file exists: {exists}"
             if exists:
                 size = os.path.getsize(self.database_path)
-                result["url"] += f", size: {size / (1024*1024):.1f}MB)"
+                result["url"] += f", size: {size / (1024 * 1024):.1f}MB)"
             else:
                 result["url"] += ")"
                 result["errors"].append(
@@ -230,14 +230,16 @@ class SQLiteAdapter(DatabaseAdapter):
             result["server_version"] = self._conn.execute("SELECT sqlite_version()").fetchone()[0]
             result["status"] = "connected"
             result["tables_accessible"] = True
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - diagnostics report any driver failure
             result["status"] = "failed"
             result["errors"].append(str(e))
             result["tables_accessible"] = False
 
         return result
 
-    def execute_query(self, sql: str, database: str | None = None, max_rows: int = 100, timeout: int = 30) -> QueryResult:
+    def execute_query(
+        self, sql: str, database: str | None = None, max_rows: int = 100, timeout: int = 30
+    ) -> QueryResult:
         conn = self._get_conn()
         timer = threading.Timer(timeout, conn.interrupt)
         timer.start()

@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 # Structured error response
 # ---------------------------------------------------------------------------
 
+
 def _error(msg: str, details: str | None = None) -> str:
     return json.dumps({"error": msg, "details": details} if details else {"error": msg})
 
@@ -36,6 +37,7 @@ def _error(msg: str, details: str | None = None) -> str:
 # ---------------------------------------------------------------------------
 # Input schemas
 # ---------------------------------------------------------------------------
+
 
 class ListTablesInput(BaseModel):
     database: str | None = Field(None, description="Name of the database within the connection")
@@ -107,6 +109,7 @@ class DiagnoseConnectionInput(BaseModel):
 # Lifespan context
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class AppContext:
     connection_manager: ConnectionManager = field(default_factory=ConnectionManager)
@@ -147,7 +150,7 @@ def _get_adapter(ctx: Context, connection_name: str = "default") -> DatabaseAdap
         return app_ctx.connection_manager.get(connection_name)
     except ValueError:
         raise
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - normalized into a user-facing ValueError
         raise ValueError(f"Database connection error: {e}")
 
 
@@ -179,6 +182,7 @@ _WRITE_TOOL = ToolAnnotations(
 # ---------------------------------------------------------------------------
 # Tools
 # ---------------------------------------------------------------------------
+
 
 @mcp.tool(annotations=_READ_ONLY_TOOL)
 def list_databases(ctx: Context) -> str:
@@ -373,7 +377,9 @@ def sample_rows(
         cm = _get_manager(ctx)
         limit = min(limit, 20)
         qtable = quote_identifier(table)
-        result = adapter.execute_query(f"SELECT * FROM {qtable} LIMIT {limit}", max_rows=limit, timeout=cm.query_timeout)
+        result = adapter.execute_query(
+            f"SELECT * FROM {qtable} LIMIT {limit}", max_rows=limit, timeout=cm.query_timeout
+        )
 
         if cm.mask_sensitive:
             result.rows = mask_sensitive_columns(result.columns, result.rows)
@@ -543,6 +549,7 @@ def diagnose_connection(
 # Resources
 # ---------------------------------------------------------------------------
 
+
 @mcp.resource("db://databases")
 def resource_databases(ctx: Context) -> str:
     """List all configured databases."""
@@ -582,6 +589,7 @@ def resource_mergewall_audit_schema() -> str:
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
+
 
 def main():
     """Run the MCP server."""

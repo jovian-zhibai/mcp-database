@@ -5,8 +5,8 @@ from __future__ import annotations
 __all__ = [
     "DatabaseConfig",
     "ServerConfig",
-    "load_config_from_env",
     "load_config_from_dict",
+    "load_config_from_env",
 ]
 
 import logging

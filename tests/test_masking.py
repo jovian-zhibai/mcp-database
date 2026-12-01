@@ -2,9 +2,8 @@
 
 import sqlite3
 
-
 from mcp_database.adapters.sqlite import SQLiteAdapter
-from mcp_database.masking import is_sensitive_column, mask_value, mask_sensitive_columns
+from mcp_database.masking import is_sensitive_column, mask_sensitive_columns, mask_value
 
 
 class TestIsSensitiveColumn:

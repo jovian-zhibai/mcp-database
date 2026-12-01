@@ -160,6 +160,7 @@ class DatabaseAdapter(ABC):
         Adapters may override for richer output.
         """
         import time
+
         result: dict = {
             "status": "unknown",
             "database_type": self.db_type,
@@ -170,13 +171,15 @@ class DatabaseAdapter(ABC):
             ok = self.test_connection()
             result["latency_ms"] = round((time.monotonic() - start) * 1000, 2)
             result["status"] = "connected" if ok else "disconnected"
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - diagnostics report any driver failure
             result["status"] = "failed"
             result.setdefault("errors", []).append(str(e))
         return result
 
     @abstractmethod
-    def execute_query(self, sql: str, database: str | None = None, max_rows: int = 100, timeout: int = 30) -> QueryResult:
+    def execute_query(
+        self, sql: str, database: str | None = None, max_rows: int = 100, timeout: int = 30
+    ) -> QueryResult:
         """Execute a read-only SQL query."""
 
     def execute_write(self, sql: str, database: str | None = None) -> int:

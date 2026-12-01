@@ -39,9 +39,7 @@ class PostgreSQLAdapter(DatabaseAdapter):
         try:
             import psycopg2
         except ImportError:
-            raise ImportError(
-                "psycopg2 is required for PostgreSQL. Install with: pip install 'mcp-database[postgres]'"
-            )
+            raise ImportError("psycopg2 is required for PostgreSQL. Install with: pip install 'mcp-database[postgres]'")
         sslmode = "require" if self.ssl else "disable"
         ssl_params: dict = {"sslmode": sslmode}
         if self.ssl_ca:
@@ -73,7 +71,7 @@ class PostgreSQLAdapter(DatabaseAdapter):
             with self._conn.cursor() as cur:
                 cur.execute("SELECT 1")
             return True
-        except Exception:
+        except Exception:  # noqa: BLE001 - health check must not leak driver errors
             return False
 
     def list_databases(self) -> list[str]:
@@ -84,8 +82,7 @@ class PostgreSQLAdapter(DatabaseAdapter):
     def list_tables(self, database: str | None = None) -> list[str]:
         with self._get_conn().cursor() as cur:
             cur.execute(
-                "SELECT table_name FROM information_schema.tables "
-                "WHERE table_schema = 'public' ORDER BY table_name"
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name"
             )
             return [r[0] for r in cur.fetchall()]
 
@@ -200,13 +197,16 @@ class PostgreSQLAdapter(DatabaseAdapter):
         result = []
         for r in rows:
             import re
+
             cols_match = re.search(r"\(([^)]+)\)", r[1])
             cols = [c.strip() for c in cols_match.group(1).split(",")] if cols_match else []
-            result.append({
-                "name": r[0],
-                "columns": cols,
-                "unique": "UNIQUE" in r[1].upper(),
-            })
+            result.append(
+                {
+                    "name": r[0],
+                    "columns": cols,
+                    "unique": "UNIQUE" in r[1].upper(),
+                }
+            )
         return result
 
     def get_constraints(self, table: str, database: str | None = None) -> list[dict]:
@@ -256,9 +256,7 @@ class PostgreSQLAdapter(DatabaseAdapter):
             cur.execute(f"SELECT COUNT(*) FROM {qtable}")
             rows = cur.fetchone()[0]
             total_rows += rows
-            cur.execute(
-                "SELECT pg_total_relation_size(%s::regclass)", (table,)
-            )
+            cur.execute("SELECT pg_total_relation_size(%s::regclass)", (table,))
             size = cur.fetchone()[0] or 0
             largest_tables.append({"name": table, "rows": rows, "estimated_size_bytes": size})
 
@@ -291,6 +289,7 @@ class PostgreSQLAdapter(DatabaseAdapter):
         cur.close()
         if rows and rows[0]:
             import json
+
             return json.dumps(rows[0][0], indent=2, ensure_ascii=False)
         return "No plan available."
 
@@ -299,10 +298,9 @@ class PostgreSQLAdapter(DatabaseAdapter):
         from urllib.parse import urlunparse
 
         # Build masked URL
-        masked_url = urlunparse((
-            "postgres", f"{self.user}:***@{self.host}:{self.port}",
-            f"/{self.default_database}", "", "", ""
-        ))
+        masked_url = urlunparse(
+            ("postgres", f"{self.user}:***@{self.host}:{self.port}", f"/{self.default_database}", "", "", "")
+        )
 
         result = {
             "status": "unknown",
@@ -317,7 +315,7 @@ class PostgreSQLAdapter(DatabaseAdapter):
         try:
             if not self._conn:
                 self.connect()
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - connection errors are reported to the caller
             msg = str(e)
             # Redact password from error message
             if self.password:
@@ -343,13 +341,15 @@ class PostgreSQLAdapter(DatabaseAdapter):
                 result["server_version"] = cur.fetchone()[0]
             result["status"] = "connected"
             result["tables_accessible"] = True
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - diagnostics report any driver failure
             result["status"] = "failed"
             result["errors"].append(str(e))
 
         return result
 
-    def execute_query(self, sql: str, database: str | None = None, max_rows: int = 100, timeout: int = 30) -> QueryResult:
+    def execute_query(
+        self, sql: str, database: str | None = None, max_rows: int = 100, timeout: int = 30
+    ) -> QueryResult:
         if not is_read_only_query(sql):
             raise RuntimeError("Only read-only queries (SELECT, SHOW, DESCRIBE, EXPLAIN, WITH, PRAGMA) are allowed.")
         conn = self._get_conn()

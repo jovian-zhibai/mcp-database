@@ -4,9 +4,9 @@ import json
 
 import pytest
 from mcp.types import ToolAnnotations
+from pydantic import ValidationError
 
 from mcp_database.server import mcp as actual_mcp
-
 
 REQUIRED_TOOLS = {
     "list_databases",
@@ -62,6 +62,7 @@ _WRITE_TOOL_NAMES = {"execute"}
 # Tool registration
 # ---------------------------------------------------------------------------
 
+
 class TestToolRegistration:
     """Verify that all 13 expected tools are registered."""
 
@@ -84,6 +85,7 @@ class TestToolRegistration:
 # ---------------------------------------------------------------------------
 # Tool annotations
 # ---------------------------------------------------------------------------
+
 
 class TestToolAnnotations:
     """Verify all 4 annotations are set on every tool."""
@@ -119,6 +121,7 @@ class TestToolAnnotations:
 # ---------------------------------------------------------------------------
 # Tool input schemas
 # ---------------------------------------------------------------------------
+
 
 class TestToolInputSchemas:
     """Verify each tool has an inputSchema with required fields."""
@@ -163,6 +166,7 @@ class TestToolInputSchemas:
 # ---------------------------------------------------------------------------
 # Error handling
 # ---------------------------------------------------------------------------
+
 
 def _get_text(result) -> str:
     """Extract text from a tool call result (Sequence[ContentBlock])."""
@@ -242,16 +246,20 @@ class TestToolErrorHandling:
         _assert_error(result)
 
     async def test_schema_diff_error(self):
-        result = await actual_mcp.call_tool("schema_diff", {
-            "source_connection": "nonexistent",
-            "target_connection": "nonexistent2",
-        })
+        result = await actual_mcp.call_tool(
+            "schema_diff",
+            {
+                "source_connection": "nonexistent",
+                "target_connection": "nonexistent2",
+            },
+        )
         _assert_error(result)
 
 
 # ---------------------------------------------------------------------------
 # Module import
 # ---------------------------------------------------------------------------
+
 
 class TestServerModuleImport:
     """Verify the real server module can be imported cleanly."""
@@ -270,35 +278,42 @@ class TestServerModuleImport:
 # Input validation
 # ---------------------------------------------------------------------------
 
+
 class TestInputValidation:
     """Verify input validation rejects invalid data."""
 
     async def test_query_rejects_negative_max_rows(self):
         from mcp_database.server import QueryInput
-        with pytest.raises(Exception):
+
+        with pytest.raises(ValidationError):
             QueryInput(sql="SELECT 1", max_rows=-1)
 
     async def test_query_rejects_zero_max_rows(self):
         from mcp_database.server import QueryInput
-        with pytest.raises(Exception):
+
+        with pytest.raises(ValidationError):
             QueryInput(sql="SELECT 1", max_rows=0)
 
     async def test_query_rejects_empty_sql(self):
         from mcp_database.server import QueryInput
-        with pytest.raises(Exception):
+
+        with pytest.raises(ValidationError):
             QueryInput(sql="", max_rows=100)
 
     async def test_sample_rows_rejects_negative_limit(self):
         from mcp_database.server import SampleRowsInput
-        with pytest.raises(Exception):
+
+        with pytest.raises(ValidationError):
             SampleRowsInput(table="t", limit=-1)
 
     async def test_sample_rows_rejects_excessive_limit(self):
         from mcp_database.server import SampleRowsInput
-        with pytest.raises(Exception):
+
+        with pytest.raises(ValidationError):
             SampleRowsInput(table="t", limit=100)
 
     async def test_get_table_info_rejects_empty_table(self):
         from mcp_database.server import GetTableInfoInput
-        with pytest.raises(Exception):
+
+        with pytest.raises(ValidationError):
             GetTableInfoInput(table="")

@@ -7,7 +7,6 @@ URL format: mongodb://user:pass@host:27017/dbname
 from __future__ import annotations
 
 from typing import Any
-
 from urllib.parse import quote_plus
 
 from mcp_database.adapters.base import DatabaseAdapter, QueryResult, TableInfo
@@ -42,9 +41,7 @@ class MongoDBAdapter(DatabaseAdapter):
         try:
             import pymongo
         except ImportError:
-            raise ImportError(
-                "pymongo is required for MongoDB. Install with: pip install 'mcp-database[mongodb]'"
-            )
+            raise ImportError("pymongo is required for MongoDB. Install with: pip install 'mcp-database[mongodb]'")
         if self.user:
             encoded_user = quote_plus(self.user)
             encoded_pass = quote_plus(self.password)
@@ -68,7 +65,7 @@ class MongoDBAdapter(DatabaseAdapter):
                 return False
             self._conn.admin.command("ping")
             return True
-        except Exception:
+        except Exception:  # noqa: BLE001 - health check must not leak driver errors
             return False
 
     def list_databases(self) -> list[str]:
@@ -91,13 +88,15 @@ class MongoDBAdapter(DatabaseAdapter):
         columns = []
         if sample:
             for key, val in sample.items():
-                columns.append({
-                    "name": key,
-                    "type": type(val).__name__ if val is not None else "unknown",
-                    "nullable": True,
-                    "default": None,
-                    "primary_key": key == "_id",
-                })
+                columns.append(
+                    {
+                        "name": key,
+                        "type": type(val).__name__ if val is not None else "unknown",
+                        "nullable": True,
+                        "default": None,
+                        "primary_key": key == "_id",
+                    }
+                )
         return TableInfo(name=table, columns=columns, row_count=count, create_sql=None)
 
     def get_schema(self, database: str | None = None) -> str:
@@ -109,7 +108,9 @@ class MongoDBAdapter(DatabaseAdapter):
             lines.append(f"  {t}: {info.row_count} documents, fields: [{fields}]")
         return "\n".join(lines)
 
-    def execute_query(self, sql: str, database: str | None = None, max_rows: int = 100, timeout: int = 30) -> QueryResult:
+    def execute_query(
+        self, sql: str, database: str | None = None, max_rows: int = 100, timeout: int = 30
+    ) -> QueryResult:
         raise NotImplementedError(
             "MongoDB does not use SQL. Use the query tool with a JSON filter: "
             '{"collection": "name", "filter": {}, "limit": 10}'
@@ -133,11 +134,13 @@ class MongoDBAdapter(DatabaseAdapter):
         idx_list = db[table].list_indexes()
         result = []
         for idx in idx_list:
-            result.append({
-                "name": idx["name"],
-                "columns": list(idx["key"].keys()),
-                "unique": idx.get("unique", False),
-            })
+            result.append(
+                {
+                    "name": idx["name"],
+                    "columns": list(idx["key"].keys()),
+                    "unique": idx.get("unique", False),
+                }
+            )
         return result
 
     def get_constraints(self, table: str, database: str | None = None) -> list[dict]:
@@ -171,7 +174,7 @@ class MongoDBAdapter(DatabaseAdapter):
                 "largest_tables": largest[:5],
                 "connection_latency_ms": round(latency, 2),
             }
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - health report captures any driver error
             return {"status": "unhealthy", "database_type": self.db_type, "error": str(e)}
 
     def explain(self, query: str) -> str:
