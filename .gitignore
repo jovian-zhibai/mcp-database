@@ -18,3 +18,5 @@ env/
 *.sqlite3
 .DS_Store
 .dev/
+
+.reasonix/
