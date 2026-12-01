@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from typing import Any
 
 from mcp_database.adapters.base import DatabaseAdapter, QueryResult, TableInfo, is_read_only_query, quote_identifier
 
@@ -194,7 +195,7 @@ class SQLiteAdapter(DatabaseAdapter):
         import os
         import time
 
-        result = {
+        result: dict[str, Any] = {
             "status": "unknown",
             "database_type": self.db_type,
             "read_only": self.read_only,
@@ -224,10 +225,11 @@ class SQLiteAdapter(DatabaseAdapter):
         try:
             if not self._conn:
                 self.connect()
+            conn = self._get_conn()
             start = time.monotonic()
-            self._conn.execute("SELECT 1")
+            conn.execute("SELECT 1")
             result["latency_ms"] = round((time.monotonic() - start) * 1000, 2)
-            result["server_version"] = self._conn.execute("SELECT sqlite_version()").fetchone()[0]
+            result["server_version"] = conn.execute("SELECT sqlite_version()").fetchone()[0]
             result["status"] = "connected"
             result["tables_accessible"] = True
         except Exception as e:  # noqa: BLE001 - diagnostics report any driver failure

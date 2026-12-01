@@ -302,7 +302,7 @@ class PostgreSQLAdapter(DatabaseAdapter):
             ("postgres", f"{self.user}:***@{self.host}:{self.port}", f"/{self.default_database}", "", "", "")
         )
 
-        result = {
+        result: dict[str, Any] = {
             "status": "unknown",
             "database_type": self.db_type,
             "url": masked_url,

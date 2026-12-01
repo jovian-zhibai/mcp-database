@@ -285,7 +285,7 @@ class MySQLAdapter(DatabaseAdapter):
 
         masked_url = f"mysql://{self.user}:***@{self.host}:{self.port}/{self.default_database}"
 
-        result = {
+        result: dict[str, Any] = {
             "status": "unknown",
             "database_type": self.db_type,
             "url": masked_url,

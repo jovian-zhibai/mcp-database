@@ -11,6 +11,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from typing import cast
 
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.types import ToolAnnotations
@@ -140,12 +141,12 @@ mcp = FastMCP(
 )
 
 
-def _get_adapter(ctx: Context, connection_name: str = "default") -> DatabaseAdapter:
+def _get_adapter(ctx: Context | None, connection_name: str = "default") -> DatabaseAdapter:
     """Get a database adapter by connection name.
 
     Raises ValueError with user-friendly message if connection is unavailable.
     """
-    app_ctx: AppContext = ctx.request_context.lifespan_context
+    app_ctx: AppContext = cast(Context, ctx).request_context.lifespan_context
     try:
         return app_ctx.connection_manager.get(connection_name)
     except ValueError:
@@ -154,9 +155,9 @@ def _get_adapter(ctx: Context, connection_name: str = "default") -> DatabaseAdap
         raise ValueError(f"Database connection error: {e}")
 
 
-def _get_manager(ctx: Context) -> ConnectionManager:
+def _get_manager(ctx: Context | None) -> ConnectionManager:
     """Get the ConnectionManager from app context."""
-    app_ctx: AppContext = ctx.request_context.lifespan_context
+    app_ctx: AppContext = cast(Context, ctx).request_context.lifespan_context
     return app_ctx.connection_manager
 
 
@@ -205,7 +206,7 @@ def list_databases(ctx: Context) -> str:
 def list_tables(
     database: str | None = None,
     connection_name: str = "default",
-    ctx: Context = None,
+    ctx: Context | None = None,
 ) -> str:
     """List all tables in a database.
 
@@ -230,7 +231,7 @@ def get_table_info(
     table: str,
     database: str | None = None,
     connection_name: str = "default",
-    ctx: Context = None,
+    ctx: Context | None = None,
 ) -> str:
     """Get detailed information about a table: columns, types, row count.
 
@@ -268,7 +269,7 @@ def get_table_info(
 def get_schema(
     database: str | None = None,
     connection_name: str = "default",
-    ctx: Context = None,
+    ctx: Context | None = None,
 ) -> str:
     """Get the full database schema (CREATE TABLE statements for all tables).
 
@@ -291,7 +292,7 @@ def query(
     database: str | None = None,
     max_rows: int = 100,
     connection_name: str = "default",
-    ctx: Context = None,
+    ctx: Context | None = None,
 ) -> str:
     """Execute a read-only SQL query (SELECT, SHOW, DESCRIBE, EXPLAIN) and return results.
 
@@ -328,7 +329,7 @@ def execute(
     sql: str,
     database: str | None = None,
     connection_name: str = "default",
-    ctx: Context = None,
+    ctx: Context | None = None,
 ) -> str:
     """Execute a write SQL statement (INSERT, UPDATE, DELETE). Only works if writes are enabled.
 
@@ -361,7 +362,7 @@ def sample_rows(
     limit: int = 5,
     database: str | None = None,
     connection_name: str = "default",
-    ctx: Context = None,
+    ctx: Context | None = None,
 ) -> str:
     """Get a sample of rows from a table to understand its data.
 
@@ -397,7 +398,7 @@ def search_tables(
     keyword: str,
     database: str | None = None,
     connection_name: str = "default",
-    ctx: Context = None,
+    ctx: Context | None = None,
 ) -> str:
     """Search for tables or columns matching a keyword.
 
@@ -432,7 +433,7 @@ def schema_diff(
     source_connection: str,
     target_connection: str,
     table_name: str = "",
-    ctx: Context = None,
+    ctx: Context | None = None,
 ) -> str:
     """Compare schemas between two database connections.
 
@@ -461,7 +462,7 @@ def schema_diff(
 @mcp.tool(annotations=_READ_ONLY_TOOL)
 def check_health(
     connection_name: str = "default",
-    ctx: Context = None,
+    ctx: Context | None = None,
 ) -> str:
     """Check database health: latency, table count, row count, largest tables.
 
@@ -483,7 +484,7 @@ def check_health(
 def generate_er_diagram(
     connection_name: str = "default",
     format: str = "mermaid",
-    ctx: Context = None,
+    ctx: Context | None = None,
 ) -> str:
     """Generate an ER (Entity-Relationship) diagram in Mermaid format.
 
@@ -504,7 +505,7 @@ def generate_er_diagram(
 def explain_query(
     query: str,
     connection_name: str = "default",
-    ctx: Context = None,
+    ctx: Context | None = None,
 ) -> str:
     """Explain the execution plan for a SELECT query.
 
@@ -527,7 +528,7 @@ def explain_query(
 @mcp.tool(annotations=_READ_ONLY_TOOL)
 def diagnose_connection(
     connection_name: str = "default",
-    ctx: Context = None,
+    ctx: Context | None = None,
 ) -> str:
     """Diagnose a database connection with detailed status and troubleshooting hints.
 

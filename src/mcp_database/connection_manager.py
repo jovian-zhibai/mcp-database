@@ -250,7 +250,7 @@ class ConnectionManager:
             result.append(entry)
 
         for name in sorted(self._connection_errors.keys()):
-            entry: dict = {
+            entry = {
                 "name": name,
                 "status": "error",
                 "error": self._connection_errors[name],
