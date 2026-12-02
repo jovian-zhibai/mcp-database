@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.0 (2026-12-02)
+
+### Added
+- Pydantic input schemas: every tool validates arguments before touching the database
+- Tool annotations (`readOnlyHint`) so MCP clients can tell read-only tools apart
+- Structured error responses (`{code, message, hint}`) instead of bare strings
+
+### Fixed
+- MongoDB URL scheme detection and config parsing edge cases
+- Type annotations cleaned up — `mypy` reports 0 errors
+- Lint clean under `ruff` (no behaviour change)
+
+### Changed
+- Error payload shape changed from plain string to structured object (breaking for callers that pattern-matched strings)
+- CI now runs Python 3.13 and notifies Feishu on failure
+
 ## 0.2.0 (2026-06-22)
 
 ### Added
