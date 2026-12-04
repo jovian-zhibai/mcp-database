@@ -18,19 +18,67 @@ def quote_identifier(identifier: str) -> str:
 
 _SELECT_INTO_RE = re.compile(r"\bINTO\s+(OUTFILE|DUMPFILE|FILE)\b", re.IGNORECASE)
 
+# Write-ish keywords that must never appear in a read-only statement. Matched with
+# word boundaries so identifiers like ``updates`` or ``created_at`` are unaffected.
+_WRITE_KEYWORDS_RE = re.compile(
+    r"\b(INSERT|UPDATE|DELETE|REPLACE|MERGE|UPSERT|DROP|ALTER|CREATE|TRUNCATE"
+    r"|GRANT|REVOKE|ATTACH|DETACH|VACUUM|REINDEX|ANALYZE|CALL|EXEC|EXECUTE"
+    r"|COPY|IMPORT|LOCK|UNLOCK|HANDLER)\b",
+    re.IGNORECASE,
+)
+
+# Stacked statements: a semicolon followed by anything but end/whitespace.
+_MULTI_STATEMENT_RE = re.compile(r";\s*\S")
+
+# Pragmas that can unlock writes or corrupt the schema even on a "read" statement.
+_DANGEROUS_PRAGMA_RE = re.compile(
+    r"\bPRAGMA\s+(writable_schema|journal_mode|locking_mode|query_only)\b",
+    re.IGNORECASE,
+)
+
+# Literal/identifier matcher used to blank out noise before keyword scanning.
+_LITERAL_RE = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|`[^`]*`")
+
+
+def _strip_literals(sql: str) -> str:
+    """Blank out string literals and quoted identifiers so keyword scanning can't trip on data."""
+    return _LITERAL_RE.sub(" ", sql)
+
 
 def is_read_only_query(sql: str) -> bool:
     """Check if a query is read-only (SELECT, SHOW, DESCRIBE, EXPLAIN, PRAGMA, WITH).
 
-    Also checks for dangerous write-like SELECT statements (SELECT INTO OUTFILE/DUMPFILE).
+    This is a *defence in depth* check on the SQL text, not a security boundary:
+    every adapter also opens the session read-only (SQLite ``mode=ro``,
+    ``SET SESSION TRANSACTION READ ONLY`` on MySQL, ``set_session(readonly=True)``
+    on PostgreSQL). Text checks exist to give a clear error instead of a driver
+    exception, and to stop the obvious cases early.
+
+    Rejected here:
+    * non-allowlisted leading keyword;
+    * write keywords anywhere (catches ``WITH ... DELETE``, ``EXPLAIN DELETE``);
+    * stacked statements (``SELECT 1; DROP TABLE t``);
+    * ``INTO OUTFILE``/``DUMPFILE``/``FILE``;
+    * pragmas that toggle write access or schema mutability.
     """
-    normalized = sql.strip().upper()
-    if not normalized:
+    if not sql or not sql.strip():
         return True
-    if _SELECT_INTO_RE.search(sql):
+
+    stripped = _strip_literals(sql).strip()
+    normalized = stripped.upper()
+
+    if _SELECT_INTO_RE.search(sql) or _DANGEROUS_PRAGMA_RE.search(sql):
         return False
+    if _MULTI_STATEMENT_RE.search(stripped):
+        return False
+
     read_only_prefixes = ("SELECT", "SHOW", "DESCRIBE", "DESC", "EXPLAIN", "WITH", "PRAGMA")
-    return any(normalized.startswith(prefix) for prefix in read_only_prefixes)
+    if not any(normalized.startswith(prefix) for prefix in read_only_prefixes):
+        return False
+
+    # A leading allowlisted keyword is not enough: ``WITH x AS (...) DELETE`` starts
+    # with WITH but writes. Scan the remainder for write keywords.
+    return _WRITE_KEYWORDS_RE.search(stripped) is None
 
 
 @dataclass

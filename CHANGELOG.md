@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- `is_read_only_query` can no longer be bypassed by `WITH ... DELETE/UPDATE/INSERT`,
+  stacked statements (`SELECT 1; DROP TABLE t`), `EXPLAIN <write>`, or pragmas that
+  toggle write access (`PRAGMA writable_schema`, `journal_mode`, `query_only`).
+  The check now strips string literals/quoted identifiers, rejects multi-statement
+  input, and scans the whole statement for write keywords instead of only looking at
+  the leading keyword. Read-only sessions (`mode=ro`, `SET SESSION TRANSACTION READ
+  ONLY`, `set_session(readonly=True)`) remain the actual boundary — the text guard is
+  defence in depth.
+
+### Added
+- `tests/test_read_only_guard.py`: 30 guard cases plus adapter-level tests proving a
+  read-only SQLite session refuses a CTE-wrapped `DELETE`.
+
 ## 0.3.0 (2026-12-02)
 
 ### Added
