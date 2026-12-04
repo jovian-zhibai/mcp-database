@@ -6,7 +6,7 @@
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![MCP](https://img.shields.io/badge/MCP-compatible-orange)](https://modelcontextprotocol.io)
 
-**多数据库 MCP 服务器 —— 让 Claude 直接查询、探索和管理你的 SQLite、PostgreSQL、MySQL 数据库。**
+**多数据库 MCP 服务器 —— 让 Claude、Cursor 等任意 MCP 客户端直接查询、探索和管理你的 SQLite、PostgreSQL、MySQL 数据库。**
 
 [English](README.md) | 中文
 
@@ -171,7 +171,7 @@ MCP_DATABASE_TYPE=mysql
 
 ## 可用工具
 
-接入后，Claude 可以使用以下工具：
+接入后，你的 AI 助手可以使用以下工具：
 
 | 工具名 | 说明 |
 |--------|------|
@@ -191,7 +191,7 @@ MCP_DATABASE_TYPE=mysql
 
 ## 使用示例
 
-你可以这样问 Claude：
+你可以这样问你的 AI 助手：
 
 - "我的数据库里有哪些表？"
 - "看一下 users 表的结构"

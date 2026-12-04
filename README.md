@@ -6,7 +6,7 @@
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![MCP](https://img.shields.io/badge/MCP-compatible-orange)](https://modelcontextprotocol.io)
 
-**MCP server for multi-database access — query, inspect schema, and manage SQLite, PostgreSQL, and MySQL databases through Claude.**
+**MCP server for multi-database access — query, inspect schema, and manage SQLite, PostgreSQL, and MySQL databases from Claude, Cursor, Windsurf or any MCP client.**
 
 ## Why mcp-database?
 
@@ -171,7 +171,7 @@ MCP_DATABASE_TYPE=mysql
 
 ## Available Tools
 
-Once connected, Claude can use these tools:
+Once connected, your AI assistant can use these tools:
 
 | Tool | Description |
 |------|-------------|
@@ -191,7 +191,7 @@ Once connected, Claude can use these tools:
 
 ## Examples
 
-Ask Claude things like:
+Ask your AI assistant things like:
 
 - "What tables are in my database?"
 - "Show me the schema for the users table"

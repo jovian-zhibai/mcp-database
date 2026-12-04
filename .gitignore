@@ -20,3 +20,4 @@ env/
 .dev/
 
 .reasonix/
+.pi-snapshots/
