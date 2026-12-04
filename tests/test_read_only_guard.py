@@ -9,7 +9,6 @@ import pytest
 from mcp_database.adapters.base import is_read_only_query
 from mcp_database.adapters.sqlite import SQLiteAdapter
 
-
 ALLOWED = [
     "SELECT * FROM users",
     "select 1",
@@ -81,7 +80,7 @@ def test_read_only_session_blocks_cte_delete(sample_db):
     adapter = SQLiteAdapter(sample_db, read_only=True)
     adapter.connect()
     try:
-        with pytest.raises(Exception):
+        with pytest.raises(sqlite3.OperationalError, match="readonly"):
             adapter.execute_query("WITH x AS (SELECT 1) DELETE FROM users")
         rows = adapter.execute_query("SELECT count(*) AS n FROM users").rows
         assert rows[0][0] == 2
